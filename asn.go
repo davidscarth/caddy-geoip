@@ -34,7 +34,8 @@ type MatchGeoIPASN struct {
 
 	// Paths to files of autonomous system numbers to match. Parser will
 	// validate any list, from plain numbers to CSV, Markdown, Cloudflare
-	// rules, or JSON (e.g. Spamhaus ASN-DROP) with an "asn" key. Each
+	// rules, or JSON (e.g. Spamhaus ASN-DROP) with an "asn" key (or
+	// "as_number", "as_num", "asnum", or "autonomous_system_number"). Each
 	// file is read on its own and must hold at least one ASN. Combined
 	// with ASNs in the same Caddyfile block.
 	ASNFiles []string `json:"asn_files,omitempty"`

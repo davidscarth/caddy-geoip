@@ -229,6 +229,10 @@ func TestASNFile(t *testing.T) {
 		{file: spamhaus, wantLen: 2},
 		{file: write("array.json", "[\n  {\"ASN\": 174, \"Entity\": \"Cogent\"},\n  {\"ASN\": \"612\", \"peers\": [{\"asn\": 1}]}\n]\n"), wantLen: 2},
 		{file: write("envelope.json", "{\"data\": [{\"asn\": 1221}, {\"asn\": \"64496\"}]}\n"), wantLen: 2},
+		{file: write("names.json", "{\"as_number\": 174}\n{\"asNumber\": \"AS612\"}\n{\"AS-Num\": 1221}\n{\"asnum\": 64496}\n{\"autonomous_system_number\": 64497, \"autonomous_system_organization\": \"Example\"}\n"), wantLen: 5},
+		{file: write("as-is-a-name.json", "{\"asn\": 15169, \"as\": \"AS15169 Google LLC\", \"asname\": \"GOOGLE\", \"as_name\": \"Google LLC\"}\n"), wantLen: 1},
+		{file: write("maxmind.csv", "network,autonomous_system_number,autonomous_system_organization\n1.0.0.0/24,13335,CLOUDFLARENET\n"), wantLen: 1},
+		{file: write("as-num.csv", "as_name,as_num\nExample,64496\nTelstra,1221\n"), wantLen: 2},
 
 		// 2. General supported features (inline merge, dedup, BOM, comments, Markdown, non-first CSV columns).
 		{file: plain, inline: []uint32{64497}, wantLen: 3},
@@ -264,6 +268,13 @@ func TestASNFile(t *testing.T) {
 		{file: write("cut.json", "{\"asn\":1221}\n{\"asn\":6449"), wantErr: "cut.json:2"},
 		{file: write("bad-json.json", "[{\"asn\":1221},{\"asn\":\"x\"}]\n"), wantErr: "bad-json.json:1: invalid asn"},
 		{file: write("dup-key.json", `{"asn":1221,"ASN":64496}`+"\n"), wantErr: "dup-key.json:1"},
+		{file: write("dup-name.json", `{"asn":1221,"as_number":1221}`+"\n"), wantErr: "dup-name.json:1: asn is in the record twice"},
+		{file: write("as-only.json", `{"as":64496,"asname":"EXAMPLE"}`+"\n"), wantErr: "not an acceptable list"},
+		{file: write("bare-line.json", "{\"asn\":1221}\n64496\n{\"asn\":64497}\n"), wantErr: "bare-line.json:2: 64496 is not a record"},
+		{file: write("bare-item.json", "[\n  {\"asn\": 1221},\n  \"AS64496\"\n]\n"), wantErr: "bare-item.json:3"},
+		{file: write("bare-null.json", "[{\"asn\":1221}, null]\n"), wantErr: "bare-null.json:1: null is not a record"},
+		{file: write("bare-nested.json", "{\"asns\": [1221, 64496], \"peer\": {\"asn\": 7}}\n"), wantErr: "bare-nested.json:1"},
+		{file: write("bare-after.json", "[{\"asn\":1221}]\n64496\n"), wantErr: "bare-after.json:2"},
 	} {
 		m := MatchGeoIPASN{DB: asnDB, ASNs: tc.inline, ASNFiles: []string{tc.file}}
 		err := m.Provision(caddy.Context{})
@@ -349,7 +360,7 @@ func FuzzReadASNFile(f *testing.F) {
 	for _, seed := range []string{
 		"1221\n64496\n", "ASN,Entity\n1221,Telstra\n", "{\"asn\":1221}\n", "AS1221 AS64496\n",
 		"# c\n; c\n// c\n", "1221//c\n", "\ufeff1221\r\n", "2.3|nro|1|2\n", "\x00",
-		"ASN,Entity\n,Example\n", "Entity,ASN\n\"a, b\",1221\n\"c\n", "#;ASN, Name\n1;AS1221 x\n;;\n", "[{\"asn\":1},\n{\"ASN\":\"AS2\"}]\n", "(ip.src.asnum in {1221})\n",
+		"ASN,Entity\n,Example\n", "Entity,ASN\n\"a, b\",1221\n\"c\n", "#;ASN, Name\n1;AS1221 x\n;;\n", "[{\"asn\":1},\n{\"ASN\":\"AS2\"}]\n", "(ip.src.asnum in {1221})\n", "{\"asn\":1}\n2\n[3]\n", "{\"as_num\":1}\n{\"autonomousSystemNumber\":\"AS2\"}\n",
 	} {
 		f.Add([]byte(seed))
 	}

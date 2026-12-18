@@ -24,8 +24,9 @@ import (
 const maxListBytes = 8 << 20
 
 var (
-	commentPattern  = regexp.MustCompile(`^;.*|#.*|(^|[^:])//.*`) // a leading ;, a #, or a // that is not in a URL
-	asnColumnNames  = []string{"asn", "as", "as_number", "as-number", "asnumber"}
+	commentPattern  = regexp.MustCompile(`^;.*|#.*|(^|[^:])//.*`)                    // a leading ;, a #, or a // that is not in a URL
+	asnNames        = []string{"asn", "asnumber", "asnum", "autonomoussystemnumber"} // as isASNName compares them
+	asnNameJoints   = strings.NewReplacer("_", "", "-", "")
 	cloudflareWords = []string{"ip.geoip.asnum", "ip.src.asnum", "in", "eq", "or", "and"} // ne and not would invert the list
 )
 
@@ -70,9 +71,8 @@ func readASNFile(logger *slog.Logger, path string, set map[string]struct{}) erro
 }
 
 // parseASNList takes the AS numbers a list names explicitly: a JSON record's
-// asn member, a Cloudflare expression's numbers, the column a header names,
-// or a token marked AS. Failing those, a line may lead with one number, or a
-// one-line file hold many. Anything else refuses, by line.
+// asn member (see isASNName), a Cloudflare expression's numbers, the column a
+// header names, or a token marked AS. Anything else refuses, by line.
 func parseASNList(path, text string) ([]uint32, error) {
 	p := &parser{path: path}
 	parse := p.parseText
@@ -113,11 +113,9 @@ func (p *parser) add(line int, tokens ...string) error {
 	return nil
 }
 
-// parseJSON decodes the values in text, one document or one per line. An
-// object with an asn member is a record and yields it. One without, and
-// an array, is a container, and what it holds is read the same way. A list
-// that opens the text is read one record at a time, so an error names the
-// record's line.
+// parseJSON reads a JSON file of ASNs. The file is either one JSON value, or
+// many values one after another (one per line, like Spamhaus ASN-DROP).
+// Each value is passed to record, which finds the ASNs in it.
 func (p *parser) parseJSON(text string) error {
 	decoder := json.NewDecoder(strings.NewReader(text))
 	decoder.UseNumber()
@@ -146,15 +144,20 @@ func (p *parser) parseJSON(text string) error {
 	}
 }
 
-// record adds the asn member of value, or of each record inside value. The
-// member goes by its name in any case and holds a number or a string, once.
+// record finds the ASNs in one JSON value and adds them to the list.
+//
+// An object with an ASN key (see isASNName) gives one ASN. An object
+// without one, like the last line of ASN-DROP, is skipped, but any objects
+// or arrays inside it are searched. An array is searched item by item.
+//
+// Anything else (a bare number, string, true, false, or null) is an error.
 func (p *parser) record(line int, value any) error {
 	switch value := value.(type) {
 	case map[string]any:
 		var asn any
 		var found bool
 		for key, member := range value {
-			if strings.EqualFold(key, "asn") {
+			if isASNName(key) {
 				if found {
 					return fmt.Errorf("asn_file: %s:%d: asn is in the record twice", p.path, line)
 				}
@@ -169,8 +172,11 @@ func (p *parser) record(line int, value any) error {
 			return fmt.Errorf("asn_file: %s:%d: asn is not a number or a string", p.path, line)
 		}
 		for _, key := range slices.Sorted(maps.Keys(value)) { // sorted, so the same error is found each time
-			if err := p.record(line, value[key]); err != nil {
-				return err
+			switch value[key].(type) {
+			case map[string]any, []any: // any other member is a field, not a record
+				if err := p.record(line, value[key]); err != nil {
+					return err
+				}
 			}
 		}
 	case []any:
@@ -179,6 +185,9 @@ func (p *parser) record(line int, value any) error {
 				return err
 			}
 		}
+	default: // a number, a string, true, false, or null
+		bare, _ := json.Marshal(value)
+		return fmt.Errorf("asn_file: %s:%d: %.60s is not a record with an asn member", p.path, line, bare)
 	}
 	return nil
 }
@@ -242,11 +251,11 @@ func isHashHeader(line string) bool {
 	return len(words) > 0 && !strings.EqualFold(words[0], "as") && asnColumn(words[:1]) == 0 && !slices.ContainsFunc(words, isASN)
 }
 
-// parseTable reads the cell a header names from each row under it, header
-// being that header's line. The reader is given one line at a time, so a quote
-// left open cannot take the rows after it. A line that is not CSV is cells
-// joined as they are, as a publisher who quotes nothing writes them, unless its
-// quotes are odd in number: that may be a cell that runs on to the next line.
+// parseTable reads a table with a header row, such as a CSV file. It finds
+// the ASN column in the header (raw[header]) and reads it from each row below.
+// Each line is parsed as CSV on its own, so an unclosed quote cannot swallow
+// the lines after it. A line that is not valid CSV is split on the delimiter
+// as is, or refused if it has an odd number of quotes.
 func (p *parser) parseTable(raw []string, header int, delimiter rune) error {
 	var source strings.Reader
 	reader := csv.NewReader(&source) // which buffers it, and reads on after an EOF
@@ -327,11 +336,20 @@ func tokenize(line string) []string {
 	return slices.DeleteFunc(tokens, func(token string) bool { return token == "" })
 }
 
-// asnColumn is the index of the cell whose words name the ASN, or -1.
+// asnColumn is the index of the cell whose words name the ASN, or -1. A
+// header may also say AS, as in AS Number.
 func asnColumn(cells []string) int {
 	return slices.IndexFunc(cells, func(cell string) bool {
-		return slices.ContainsFunc(tokenize(cell), func(word string) bool { return slices.Contains(asnColumnNames, strings.ToLower(word)) })
+		return slices.ContainsFunc(tokenize(cell), func(word string) bool { return isASNName(word) || strings.EqualFold(word, "as") })
 	})
+}
+
+// isASNName reports whether name is one of the names for an ASN: asn,
+// as_number, as_num, asnum, or autonomous_system_number. It checks JSON keys
+// and CSV header words, ignoring case, _, and -.
+func isASNName(name string) bool {
+	name = asnNameJoints.Replace(name)
+	return slices.ContainsFunc(asnNames, func(known string) bool { return strings.EqualFold(name, known) })
 }
 
 // hasContent reports whether text holds a letter or digit: a divider does not.

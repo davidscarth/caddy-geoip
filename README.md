@@ -79,15 +79,10 @@ which scopes the codes. `match_unknown` is optional on the geolocation matchers.
   code: `country US` with `subdivision CA` is how `US-CA` is written.
 - **asn** - autonomous system numbers as plain integers, no `AS` prefix.
 - **asn_file** - one or more files of autonomous system numbers, added to any
-  `asn` list. Several paths can go on one `asn_file` line, or on separate
-  lines. Files are UTF-8 text. A number counts as an ASN when something defines
-  it: a JSON record's `asn` member, a Cloudflare expression's `.asnum` field, a
-  header naming the column, or an `AS` prefix. Otherwise the number leads its
-  line, alone, or a one-line file holds many. A line with two bare numbers,
-  such as a rank or a count beside an ASN, is an error naming the line, since
-  nothing says which is which. `#` and `//` start a comment anywhere on a line,
-  a line starting with `;` is a comment, and blank lines are skipped. The forms
-  tested are in [docs/sources.md](docs/sources.md#lists-for-asn_file).
+  `asn` list. Most published lists should load as-is: plain numbers, `AS1234`
+  with names, CSV with a header, JSON, or a Cloudflare expression. A list that
+  can't be read with certainty will fail with an error at load time. The formats
+  and rules are in [docs/sources.md](docs/sources.md#lists-for-asn_file).
 - **type** - kinds of anonymizer to match, any of `anonymous`, `vpn`, `tor`,
   `hosting`, `public_proxy`, `residential_proxy`. These are MaxMind's
   Anonymous IP flags (`anonymous` is the umbrella, set whenever any other is).
@@ -381,8 +376,8 @@ Database updates are either manually placed or
 
 ## Checks
 
-Requires Caddy v2.11.6 or later and maxminddb-golang v2.9.0, with no other
-direct dependencies. Built and tested against the current Caddy release.
+Requires Caddy v2.11.6 or later and maxminddb-golang, with no other direct
+dependencies. Built and tested against the current Caddy release.
 
 The code passes:
 

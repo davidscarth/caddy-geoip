@@ -91,8 +91,9 @@ siblings for `geoip_anonymous`. YMMV.
 
 ## Lists for `asn_file`
 
-Any list of autonomous system numbers loads as published. The plugin
-accepts a few forms:
+Any list of autonomous system numbers loads as published. Several paths can
+go on one `asn_file` line, or on separate lines. The plugin will accept UTF-8
+text in the following forms:
 
 - plain numbers (`14061`)
 - numbers with names (`AS14061 DigitalOcean, LLC` or `14061 # DigitalOcean`)
@@ -109,9 +110,16 @@ of each line, or a one-line file with many numbers. `#` and `//` start a
 comment anywhere, a line starting with `;` is a comment, and blank lines are
 skipped.
 
+The parser accepts these names for a JSON key or a CSV header column: `asn`,
+`as_number`, `as_num`, `asnum`, and `autonomous_system_number`. Letter case,
+`_`, and `-` are ignored, so `asNumber` and `AS-Number` work too. A CSV header
+may also say `AS`. A JSON key named `as` is not read, because it often holds a
+name rather than a number. A record with two of these keys will throw an error.
+
 Anything not accepted is an error at load, naming the file and line, and the
 config is refused. Some refusal examples: a line with two bare numbers and
-nothing to say which is the ASN, a line with no number, a file over 8 MiB,
+nothing to say which is the ASN, a line with no number, a bare value in a JSON
+list or between JSON lines (`[{"asn":14061}, 16509]`), a file over 8 MiB,
 binary data, or an expression with `ne` or `not` (which would invert the list).
 A ranked list needs its header, and inside a `;`-delimited table a `; note`
 line is a row, not a comment.
